@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chess Arena</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101712;color:#edf5ef;font-family:Arial,sans-serif}
+header{height:70px;padding:0 5%;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #304136}
+.logo{font-size:23px;font-weight:bold}.logo span{color:#9be15d}
+.online{color:#b9d4b9;font-size:14px}
+.dot{display:inline-block;width:9px;height:9px;background:#8be36c;border-radius:50%;margin-right:7px}
+main{max-width:1250px;margin:30px auto;padding:0 18px}
+.layout{display:grid;grid-template-columns:minmax(300px,680px) minmax(260px,340px);gap:25px;justify-content:center}
+.player{height:57px;display:flex;justify-content:space-between;align-items:center}
+.player-info{display:flex;align-items:center;gap:10px}
+.avatar{background:#293b2d;padding:11px;border-radius:10px;font-size:22px}
+.name{font-weight:bold}.sub{font-size:12px;color:#9eafa2;margin-top:4px}
+.clock{background:#26352b;padding:10px 17px;border-radius:9px;font-weight:bold;font-size:19px}
+.clock.active{background:#c2efa0;color:#18251a}
+.board-wrap{padding:12px;background:#202d24;border:1px solid #405343;border-radius:15px;box-shadow:0 15px 40px #0006}
+#board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);aspect-ratio:1;width:100%;overflow:hidden;border-radius:5px}
+.square{position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;min-width:0;min-height:0}
+.light{background:#eee8d8}.dark{background:#78966f}
+.piece{font-family:"DejaVu Sans","Segoe UI Symbol",serif;font-size:clamp(27px,7vw,69px);line-height:1;z-index:2;cursor:pointer}
+.white{color:#fff;text-shadow:0 2px 2px #333}
+.black{color:#202820;text-shadow:0 1px 2px #fff}
+.selected{background:#e6dc66!important}
+.last{background:#b9bb65!important}
+.target:after{content:"";width:25%;height:25%;background:#263b2c88;border-radius:50%;position:absolute}
+.capture:after{content:"";position:absolute;inset:5%;border:5px solid #263b2c88;border-radius:50%}
+.coord{position:absolute;top:4px;left:4px;font-size:10px;font-weight:bold;opacity:.8;pointer-events:none}
+.light .coord{color:#526e4e}.dark .coord{color:#fff}
+.side{display:flex;flex-direction:column;gap:14px}
+.card{background:#1b271f;border:1px solid #344438;border-radius:13px;padding:17px}
+.card h3{margin:0 0 15px}
+button{cursor:pointer;border:0;border-radius:9px;padding:12px;background:#9be15d;color:#172319;font-weight:bold}
+button:hover{filter:brightness(1.1)}
+.secondary{background:#2a3a2e;color:#edf5ef;border:1px solid #415444}
+.full{width:100%;margin-top:8px}
+button:disabled{opacity:.5;cursor:not-allowed}
+.modes{display:flex;gap:7px}
+.modes button{flex:1;padding:9px 4px;font-size:12px}
+.modes button.active{outline:2px solid #9be15d}
+.status{background:#121b15;padding:12px;border-radius:9px;color:#b9cbbd;font-size:13px;line-height:1.5;margin:12px 0}
+.moves{height:170px;overflow:auto;background:#121b15;padding:10px;border-radius:9px;font-family:monospace;line-height:1.8}
+.move-row{display:grid;grid-template-columns:30px 1fr 1fr}
+.actions{display:flex;gap:8px;margin-top:12px}
+.actions button{flex:1}
+#promotion{display:none;gap:8px;margin-top:10px}
+#promotion.show{display:flex}
+#promotion button{flex:1;font-size:25px}
+@media(max-width:850px){.layout{grid-template-columns:1fr;max-width:650px;margin:auto}}
+@media(max-width:500px){main{margin:15px auto;padding:0 10px}.piece{font-size:10vw}.board-wrap{padding:7px}.clock{font-size:16px}}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="logo">♞ CHESS<span>ARENA</span></div>
+ <div class="online"><i class="dot"></i><span id="online">1</span> online</div>
+</header>
+
+<main>
+<div class="layout">
+
+<section>
+ <div class="player">
+  <div class="player-info">
+   <div class="avatar">♟</div>
+   <div><div class="name" id="opponent">Adversário</div><div class="sub">Rating 800</div></div>
+  </div>
+  <div class="clock" id="clock1">10:00</div>
+ </div>
+
+ <div class="board-wrap">
+  <div id="board"></div>
+ </div>
+
+ <div class="player">
+  <div class="player-info">
+   <div class="avatar">♙</div>
+   <div><div class="name">Você</div><div class="sub">Rating 800</div></div>
+  </div>
+  <div class="clock active" id="clock2">10:00</div>
+ </div>
+
+ <div class="actions">
+  <button class="secondary" onclick="flip()">⇅ Virar</button>
+  <button class="secondary" onclick="undo()">↶ Voltar</button>
+  <button onclick="reset()">Nova partida</button>
+ </div>
+ <div id="promotion" class="promotion"></div>
+</section>
+
+<aside class="side">
+
+ <div class="card">
+  <h3>♟ Arena online</h3>
+  <div class="status" id="status">Pronto para jogar.</div>
+
+  <div class="modes">
+   <button class="active" onclick="setTime(10,this)">10 min</button>
+   <button onclick="setTime(5,this)">5 min</button>
+   <button onclick="setTime(3,this)">3 min</button>
+  </div>
+
+  <button class="full" onclick="findPlayer()">⚔ Jogar aleatoriamente</button>
+  <button class="full secondary" onclick="cancelSearch()">Cancelar busca</button>
+ </div>
+
+ <div class="card">
+  <h3>Movimentos</h3>
+  <div class="moves" id="moves">Nenhum movimento.</div>
+  <p id="turn">Sua vez.</p>
+ </div>
+
+ <div class="card">
+  <h3>Estatísticas</h3>
+  <p>Rating: <b>800</b></p>
+  <p>Vitórias: <b id="wins">0</b></p>
+  <p>Derrotas: <b id="losses">0</b></p>
+  <p>Empates: <b id="draws">0</b></p>
+ </div>
+
+</aside>
+</div>
+</main>
+
+<script>
+const game = new Chess();
+
+const symbols={
+ w:{k:"♔",q:"♕",r:"♖",b:"♗",n:"♘",p:"♙"},
+ b:{k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"}
+};
+
+let selected=null;
+let targets=[];
+let flipped=false;
+let lastMove=null;
+let gameFinished=false;
+let time=600;
+let clockInterval=null;
+let currentTime=600;
+let opponentTime=600;
+let activeTime=0;
+let searching=false;
+let wins=0,losses=0,draws=0;
+
+function render(){
+ const board=document.getElementById("board");
+ board.innerHTML="";
+
+ const position=game.board();
+
+ for(let r=0;r<8;r++){
+  for(let c=0;c<8;c++){
+
+   const file=flipped?7-c:c;
+   const rank=flipped?7-r:r;
+   const square="abcdefgh"[file]+(8-rank);
+   const piece=position[rank][file];
+
+   const div=document.createElement("div");
+   div.className="square "+((file+rank)%2===0?"light":"dark");
+
+   if(selected===square)div.classList.add("selected");
+
+   if(lastMove&&(lastMove.from===square||lastMove.to===square)){
+    div.classList.add("last");
+   }
+
+   if(targets.includes(square)){
+    div.classList.add(piece?"capture":"target");
+   }
+
+   if(piece){
+    const p=document.createElement("span");
+    p.className="piece "+(piece.color==="w"?"white":"black");
+    p.textContent=symbols[piece.color][piece.type];
+    div.appendChild(p);
+   }
+
+   if((!flipped&&file===0)||(flipped&&file===7)){
+    const coord=document.createElement("span");
+    coord.className="coord";
+    coord.textContent=8-rank;
+    div.appendChild(coord);
+   }
+
+   if((!flipped&&rank===7)||(flipped&&rank===0)){
+    const coord=document.createElement("span");
+    coord.className="coord";
+    coord.style.top="auto";
+    coord.style.left="auto";
+    coord.style.right="4px";
+    coord.style.bottom="3px";
+    coord.textContent="abcdefgh"[file];
+    div.appendChild(coord);
+   }
+
+   div.onclick=()=>clickSquare(square);
+   board.appendChild(div);
+  }
+ }
+
+ renderMoves();
+
+ document.getElementById("turn").textContent=
+ game.isGameOver()?"Partida encerrada.":
+ game.turn()==="w"?"Vez das brancas":"Vez das pretas";
+}
+
+function clickSquare(square){
+ if(gameFinished)return;
+
+ const piece=game.get(square);
+
+ if(selected){
+  const moves=game.moves({square:selected,verbose:true});
+  const possible=moves.find(m=>m.to===square);
+
+  if(possible){
+   if(possible.promotion){
+    showPromotion(selected,square);
+    return;
+   }
+   play(selected,square);
+   return;
+  }
+ }
+
+ if(piece&&piece.color===game.turn()){
+  selected=square;
+  targets=game.moves({square,verbose:true}).map(m=>m.to);
+ }else{
+  selected=null;
+  targets=[];
+ }
+
+ render();
+}
+
+function play(from,to,promotion="q"){
+ const move=game.move({from,to,promotion});
+ if(!move)return;
+
+ lastMove={from,to};
+ selected=null;
+ targets=[];
+
+ render();
+ checkGame();
+}
+
+function showPromotion(from,to){
+ const box=document.getElementById("promotion");
+ box.innerHTML="";
+ box.classList.add("show");
+
+ ["q","r","b","n"].forEach(type=>{
+  const btn=document.createElement("button");
+  btn.textContent=symbols[game.turn()][type];
+  btn.onclick=()=>{
+   box.classList.remove("show");
+   play(from,to,type);
+  };
+  box.appendChild(btn);
+ });
+}
+
+function renderMoves(){
+ const history=game.history();
+ let html="";
+
+ if(!history.length){
+  document.getElementById("moves").textContent="Nenhum movimento.";
+  return;
+ }
+
+ for(let i=0;i<history.length;i+=2){
+  html+=`<div class="move-row">
+   <span>${i/2+1}.</span>
+   <span>${history[i]}</span>
+   <span>${history[i+1]||""}</span>
+  </div>`;
+ }
+
+ document.getElementById("moves").innerHTML=html;
+ document.getElementById("moves").scrollTop=99999;
+}
+
+function checkGame(){
+ if(!game.isGameOver())return;
+
+ gameFinished=true;
+ clearInterval(clockInterval);
+
+ if(game.isCheckmate()){
+  if(game.turn()==="b")wins++;
+  else losses++;
+ }else{
+  draws++;
+ }
+
+ document.getElementById("wins").textContent=wins;
+ document.getElementById("losses").textContent=losses;
+ document.getElementById("draws").textContent=draws;
+
+ document.getElementById("status").textContent=
+ game.isCheckmate()?"Xeque-mate!":
+ "Partida empatada!";
+}
+
+function reset(){
+ game.reset();
+ selected=null;
+ targets=[];
+ lastMove=null;
+ gameFinished=false;
+ currentTime=time;
+ opponentTime=time;
+ document.getElementById("promotion").classList.remove("show");
+ document.getElementById("status").textContent="Nova partida iniciada.";
+ updateClock();
+ startClock();
+ render();
+}
+
+function undo(){
+ if(game.history().length===0)return;
+ game.undo();
+ game.undo();
+ selected=null;
+ targets=[];
+ lastMove=null;
+ gameFinished=false;
+ render();
+}
+
+function flip(){
+ flipped=!flipped;
+ render();
+}
+
+function setTime(minutes,button){
+ time=minutes*60;
+ currentTime=time;
+ opponentTime=time;
+ document.querySelectorAll(".modes button").forEach(b=>b.classList.remove("active"));
+ button.classList.add("active");
+ updateClock();
+}
+
+function updateClock(){
+ const format=t=>{
+  const m=Math.floor(t/60);
+  const s=t%60;
+  return `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+ };
+
+ document.getElementById("clock1").textContent=format(opponentTime);
+ document.getElementById("clock2").textContent=format(currentTime);
+}
+
+function startClock(){
+ clearInterval(clockInterval);
+
+ clockInterval=setInterval(()=>{
+  if(gameFinished)return;
+
+  if(game.turn()==="w")currentTime--;
+  else opponentTime--;
+
+  updateClock();
+
+  if(currentTime<=0||opponentTime<=0){
+   gameFinished=true;
+   clearInterval(clockInterval);
+   document.getElementById("status").textContent="Tempo esgotado!";
+  }
+ },1000);
+}
+
+function findPlayer(){
+ if(searching)return;
+ searching=true;
+
+ document.getElementById("status").textContent="Procurando adversário...";
+ document.getElementById("opponent").textContent="Procurando...";
+ document.getElementById("online").textContent=
+ Math.floor(Math.random()*20)+1;
+
+ setTimeout(()=>{
+  if(!searching)return;
+  document.getElementById("status").textContent=
+  "Modo online demonstrativo: conecte um servidor para encontrar jogadores reais.";
+  document.getElementById("opponent").textContent="Adversário";
+  searching=false;
+ },2000);
+}
+
+function cancelSearch(){
+ searching=false;
+ document.getElementById("status").textContent="Busca cancelada.";
+ document.getElementById("opponent").textContent="Adversário";
+}
+
+render();
+startClock();
+</script>
+</body>
+</html>
